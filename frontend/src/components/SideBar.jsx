@@ -1,10 +1,12 @@
-import { Coins, LogOut, Menu, MessageSquare, PanelLeftIcon, PanelRight, PenSquare, Plus, User, X } from "lucide-react"
+import React from 'react'
+import { Coins, LogOut, Menu, MessageSquare, PanelLeftIcon, PanelRight, PenBoxIcon, PenSquare, Plus, User, X } from "lucide-react"
 import { useState } from 'react'
 import { useEffect } from 'react'
 import { getConversations } from '../features/getConversations'
 import { useDispatch, useSelector } from 'react-redux'
-import { setConversations, setSelectedConversation } from '../redux/conversationSlice'
+import { addConversation, setConversations, setSelectedConversation } from '../redux/conversationSlice'
 
+import { createConversation } from '../features/createConversation'
 import logOut from '../features/logOut'
 import { setUserdata } from '../redux/userSlice'
 import BillingDrawer from './BillingDrawer'
@@ -22,9 +24,12 @@ function SideBar() {
             dispatch(setConversations(data))
         }
         getConv()
-    }, [dispatch,userData?._id])
+    }, [userData?._id])
 
-
+    const handleCreateConversation = async () => {
+        const data = await createConversation()
+        dispatch(addConversation(data))
+    }
 
 
 
@@ -45,7 +50,7 @@ function SideBar() {
                 </button>
 
                 <div className='flex-1 overflow-y-auto px-2.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-5'>
-                    {conversations.map((conv) => {
+                    {conversations.map((conv, i) => {
                         const isActive = selectedConversation?._id == conv?._id
                         return (
                             <div
@@ -156,7 +161,7 @@ function SideBar() {
 
 
                 <div className='flex-1 overflow-y-auto px-2.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
-                    {conversations?.map((conv) => {
+                    {conversations?.map((conv, i) => {
                         const isActive = selectedConversation?._id == conv?._id
                         return (
                             <div

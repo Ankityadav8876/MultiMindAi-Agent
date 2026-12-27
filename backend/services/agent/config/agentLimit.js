@@ -12,9 +12,12 @@ const Limits = {
 export const checkAgentLimit = async (userId, agent) => {
     const max = Limits[agent] || Limits["chat"]
     const key = `rate:${userId}:${agent}`
-    const {count, ttl} = redis.incrementWindow
-        ? await redis.incrementWindow(key)
-        : await redisWindow(key)
+    const count = await redis.incr(key)
+    if (count == 1) {
+        await redis.expire(key, 60)
+    }
+
+    const ttl = await redis.ttl(key)
 
     if (count > max) {
         const minutes = Math.floor(ttl / 60)
@@ -44,10 +47,4 @@ return {
   
 
    
-}
-
-async function redisWindow(key) {
-    const count = await redis.incr(key)
-    if (count === 1) await redis.expire(key, 60)
-    return {count, ttl: await redis.ttl(key)}
 }

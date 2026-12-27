@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from "motion/react"
-const Thinking_Lables = ["Thinking", "Analyzing", "Reasoning", "Generating"]
 function LoadingAnimation() {
+
+    const Thinking_Lables = ["Thinking", "Analyzing", "Reasoning", "Generating"]
     const [labelIndex, setLabelIndex] = useState(0)
 
     useEffect(() => {

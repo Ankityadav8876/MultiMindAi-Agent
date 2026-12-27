@@ -32,8 +32,7 @@ export const getConversations=async (req,res) => {
 export const updateConversation=async (req,res) => {
   try {
     const {id,title}=req.body
-    if (typeof id !== "string" || !/^[a-f0-9]{24}$/.test(id)) return res.sendStatus(400)
-    const conversation=await Conversation.findOneAndUpdate({_id:id,userId:req.headers["x-user-id"]},{
+    const conversation=await Conversation.findByIdAndUpdate(id,{
         title
     })
 
