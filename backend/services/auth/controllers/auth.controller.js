@@ -42,7 +42,7 @@ export const login = async (req, res) => {
         res.cookie("session", sessionId, {
             httpOnly: true,
             secure: true,
-            sameSite: "none",
+            sameSite: "lax",
             maxAge: 7 * 24 * 60 * 60 * 1000
         })
 
@@ -81,7 +81,6 @@ export const updateUserPayment = async (req, res) => {
         await user.save()
 
         const sessionId = await redis.get(`user-session-${user?._id}`)
-        console.log("sessionId", sessionId)
         await redis.set(`session-${sessionId}`, JSON.stringify({
             userId: user._id,
             name: user.name,
@@ -135,7 +134,6 @@ export const deductCredits = async (req, res) => {
         await user.save()
 
        const sessionId = await redis.get(`user-session-${user?._id}`)
-        console.log("sessionId", sessionId)
         await redis.set(`session-${sessionId}`, JSON.stringify({
             userId: user._id,
             name: user.name,

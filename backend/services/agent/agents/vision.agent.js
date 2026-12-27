@@ -1,7 +1,6 @@
+import { saveDownload } from "../utils/downloads.js"
 import { getModel } from "../config/llmModels.js"
 import axios from "axios"
-import { uploadToS3 } from "../utils/uploadToS3.js"
-import { getFromS3 } from "../utils/getFromS3.js"
 import { deductCredits } from "../utils/deductCredits.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 export const visionAgent=async (state) => {
@@ -44,8 +43,7 @@ await deductCredits(state.userId,"vision")
 const buffer=Buffer.from(imageRes.data)
 const filename=`image-${Date.now()}.png`
 
-await uploadToS3(filename,buffer,"image/png")
-const downloadUrl=await getFromS3(filename,24*60)
+const downloadUrl=await saveDownload(filename,buffer,"image/png",24*60)
 
 return {
     ...state,
