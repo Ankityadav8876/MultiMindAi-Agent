@@ -6,6 +6,7 @@ import { vectorStore } from "../config/vectorDb.js"
 import { getModel } from "../config/llmModels.js"
 import { HumanMessage, SystemMessage } from "@langchain/core/messages"
 import { checkAgentLimit } from "../config/agentLimit.js"
+import { buildContext } from "../utils/analyzerEvidence.js"
 export const pdfRag=async (state)=>{
 
     await checkAgentLimit(state.userId,"pdf")
@@ -28,14 +29,12 @@ export const pdfRag=async (state)=>{
           store = await vectorStore(docs, collection)
           const matches = await store.similaritySearch(state.prompt,5)
           if (!matches.length) throw new Error("Empty Qdrant result")
-          context = matches.map(d=>d.pageContent).join("\n\n")
+          context = buildContext(docs, matches, state.prompt)
           channel("cortex.pdf.retrieval").publish({source:"qdrant", chunks:docs.length, matches:matches.length})
         } catch (error) {
           console.warn("PDF keyword fallback", error.cause?.code || error.status || error.name)
           channel("cortex.pdf.retrieval").publish({source:"keyword", chunks:docs.length, matches:0})
-          const terms = new Set(state.prompt.toLowerCase().match(/\p{L}{3,}|\d+/gu) || [])
-          const rank = d => d.pageContent.toLowerCase().split(/\W+/).filter(t => terms.has(t)).length
-          context = docs.map(d=>({d,score:rank(d)})).sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.d.pageContent).join("\n\n")
+          context = buildContext(docs, [], state.prompt)
         } finally {
           if (store) await store.client.deleteCollection(collection).catch(()=>{})
         }
@@ -55,7 +54,7 @@ Rules:
 
 "I couldn't find this information in the uploaded PDF."
 
-- Use Markdown formatting.
+- Follow the requested answer format. For digits-only answers, return plain digits without Markdown.
 `),
 
 new HumanMessage(`
@@ -64,7 +63,7 @@ new HumanMessage(`
     `)
        ]
 
-      const response=await llm.invoke(messages)
+      const response=await llm.invoke(messages, { temperature: 0 })
 
       return {
         ...state,
