@@ -110,6 +110,6 @@ Configure these seven [GitHub Actions repository secrets](https://github.com/Ank
 
 **A green workflow badge alone does not confirm deployment.** If a required secret is absent, the production job reports a warning and skips both hosts.
 
-1. Open **Actions → CortexAI CI and deployment → Run workflow** and select `main`.
+1. After pushing to `main`, open **Actions → CortexAI CI and deployment** and select the run for your commit. Use **Run workflow** only when you want to deploy without a new push.
 2. Confirm the production job waited for Render's `/health` endpoint to return the tested commit in `X-Cortex-Commit`.
 3. Check that the Vercel publish step ran and the run summary lists both deployments. Open the live site, sign in, refresh and send a test prompt.
