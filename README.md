@@ -43,10 +43,66 @@ flowchart LR
     Agents --> Providers["AI and search providers"]
 ```
 
-- **Frontend** uses React, Redux Toolkit, Tailwind CSS and Monaco Editor. Vite proxies local API requests. Vercel rewrites production requests to Render.
-- **Backend** runs the gateway and four service modules in one Node.js process. MongoDB stores accounts, sessions, conversations, credits and temporary downloads.
-- **Retrieval** sends long PDFs through chunking, embeddings and Qdrant similarity search. Keyword ranking supplements semantic matches and provides a fallback if vector search fails.
-- **Providers** include Groq, Google Gemini, OpenRouter, Tavily and Pollinations. Prompts and relevant file content may reach external providers. Use non-sensitive samples for testing.
+The gateway and four service modules run in one Node.js process. The browser sends requests to `/api`. Vite proxies them locally, and Vercel rewrites them to Render in production.
+
+## Tech Stack
+
+### Frontend
+
+| Technology | Use in CortexAI |
+| --- | --- |
+| JavaScript, React and React DOM | Build and render the chat workspace, conversation sidebar and artifact previews. JavaScript also powers the backend. |
+| Redux Toolkit and React Redux | Share user details, credit balance, conversations, messages and generated files across components. |
+| Vite and Tailwind CSS | Run the development server, build the static frontend and style responsive layouts. |
+| Motion, Lucide React and React Icons | Animate loading states and panels, display action icons and show the Google sign-in icon. |
+| React Markdown, remark-gfm and React Syntax Highlighter | Render formatted AI replies, GitHub-style tables and highlighted code blocks. |
+| Monaco Editor and a sandboxed iframe | Let users edit generated code and preview the result in the browser. |
+| Web Speech API | Convert speech to prompt text in browsers that support speech recognition. |
+
+### Backend, data and billing
+
+| Technology | Use in CortexAI |
+| --- | --- |
+| Node.js, Express and REST APIs | Route requests for authentication, conversations, agent tasks, billing and downloads. |
+| Axios and Fetch API | Send browser requests, make internal service calls and contact external providers. |
+| MongoDB and Mongoose | Model user and chat data, store payments and temporary files, and manage sessions, rate limits and credit updates. |
+| Firebase Authentication, Firebase Admin SDK and cookie-parser | Sign users in with Google, verify Firebase ID tokens on the server and read session cookies. |
+| Razorpay and Node.js Crypto | Create INR orders, verify payment signatures and check capture status before granting credits. |
+| dotenv | Load local configuration and provider credentials from environment files. |
+
+### AI models and providers
+
+The nine user-facing modes share models and tools. For example, Search retrieves web results before Chat writes the answer, while Vision generates an image prompt before requesting the image.
+
+| Model | Provider | Use in CortexAI |
+| --- | --- | --- |
+| GPT-OSS-120B (`openai/gpt-oss-120b`) | Groq | Route Auto requests, classify coding intent, answer chat, search and PDF questions, draft document and slide content, and write image prompts. |
+| DeepSeek Chat (`deepseek/deepseek-chat`) | OpenRouter | Generate project files and respond to coding requests such as debugging, review and explanation. |
+| Gemini Flash Lite (`gemini-flash-lite-latest`) | Google | Analyze uploaded images. Set `GOOGLE_VISION_MODEL` on the backend to override this default. |
+| Gemini Embedding 001 (`gemini-embedding-001`) | Google | Embed PDF passages and questions so Qdrant can find semantically similar text. |
+
+See the [language model configuration](backend/services/agent/config/llmModels.js), [embedding configuration](backend/services/agent/config/embeddings.js) and [image analyzer](backend/services/agent/agents/imageAnalyzer.agent.js) for the configured model IDs.
+
+### Agent workflows and file processing
+
+| Technology | Use in CortexAI |
+| --- | --- |
+| LangChain and LangGraph | Connect model clients, messages and tools, then pass shared state between the router and task handlers. |
+| Retrieval-augmented generation (RAG) and Qdrant | For PDFs over 12,000 extracted characters, combine vector matches with keyword-ranked passages. Keyword ranking also provides a fallback if vector search fails. |
+| Tavily and Pollinations | Tavily retrieves web results for Search. Pollinations generates images for Vision. |
+| Multer and pdf-parse | Handle multipart uploads and extract readable text from PDFs. |
+| PDFKit and PptxGenJS | Turn model-generated content into downloadable PDF reports and PowerPoint slides. |
+| Canvas (`@napi-rs/canvas`) | Inspect pixels locally on the server to answer simple color questions about supported uniform PNGs. |
+
+Prompts and relevant file content may reach external providers. Use non-sensitive samples for testing.
+
+### Testing and deployment
+
+| Technology | Use in CortexAI |
+| --- | --- |
+| ESLint and Node.js Test Runner (`node:test`) | Lint frontend code and run backend tests for API boundaries and analyzer behavior. |
+| Docker and GitHub Actions | Build the backend image, run tests with disposable MongoDB and deploy eligible revisions of `main`. |
+| Render and Vercel | Render hosts the backend. After the deployed commit passes its health check, the workflow publishes the static frontend to Vercel. |
 
 ## Run locally
 
