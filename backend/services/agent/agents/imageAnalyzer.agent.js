@@ -1,67 +1,23 @@
-
-import { HumanMessage, SystemMessage } from "@langchain/core/messages"
-import { getModel } from "../config/llmModels.js"
-import fs from "fs/promises"
-import { deductCredits } from "../utils/deductCredits.js"
+import { readFile } from "node:fs/promises"
 import { checkAgentLimit } from "../config/agentLimit.js"
-export const imageAnalyzer =async (state) => {
-    try {
-        await checkAgentLimit(state.userId,"vision")
-        const llm = await getModel("imageAnalyzer")
 
-        const imageBuffer = await fs.readFile(state.file.path)
-        const base64Image = imageBuffer.toString("base64")
-
-        const messages = [
-            new SystemMessage(
-                `You are CortexAI image analyzer Agent.
-
-Rules:
-
-- Analyze only the uploaded image.
-- Answer the user's question accurately.
-- If text exists in the image, extract it.
-- If charts or tables exist, explain them.
-- If something is unclear, say so.
-- Use Markdown when helpful.
-- Do not hallucinate.
-`
-            ),
-            new HumanMessage(
-                {
-                    content: [
-                        {
-                            type: "text",
-                            text: state.prompt || "analyze the image"
-                        },
-                        {
-                            type:"image_url",
-                            "image_url":{
-                                url:`data:${state.file.mimetype};base64,${base64Image}`
-                            }
-                        }
-                    ]
-                }
-
-            )
-        ]
-
-const response=await llm.invoke(messages)
- await deductCredits(state.userId,"vision")
-return {
-    ...state,
-    aiResponse:response.content
-}
-
-    } catch (error) {
-       console.log(error)
-         return {
-            ...state,
-            aiResponse:error?.response?.data?.message || error?.data?.message || error?.message || "Failed to analyze image. Please try again."
-        
-}
-    }
-    finally{
-      await fs.unlink(state.file.path)
-    }
+export async function imageAnalyzer(state) {
+  await checkAgentLimit(state.userId, "vision")
+  const data = await readFile(state.file.path, "base64")
+  const model = process.env.GOOGLE_VISION_MODEL || "gemini-flash-lite-latest"
+  const response = await fetch("https://generativelanguage.googleapis.com/v1beta/models/" + encodeURIComponent(model) + ":generateContent", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": process.env.GOOGLE_API_KEY },
+    signal: AbortSignal.timeout(90000),
+    body: JSON.stringify({
+      contents: [{ parts: [
+        { text: state.prompt || "Describe the visible image." },
+        { inlineData: { mimeType: state.file.mimetype, data } }
+      ] }]
+    })
+  })
+  if (!response.ok) throw Object.assign(new Error("Image analysis failed"), { status: response.status })
+  const { candidates } = await response.json()
+  const aiResponse = candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text).join("")
+  return { ...state, aiResponse }
 }

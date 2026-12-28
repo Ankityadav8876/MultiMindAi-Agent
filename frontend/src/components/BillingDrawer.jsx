@@ -1,4 +1,3 @@
-import React from 'react'
 import { AnimatePresence, motion } from "motion/react"
 import { Crown, X } from 'lucide-react'
 import { useSelector } from 'react-redux'
@@ -11,6 +10,7 @@ function BillingDrawer({ open, onClose }) {
     const handleUpgrade = async (plan) => {
         try {
             const data = await createOrder(plan)
+            if (!data?.order?.id || !window.Razorpay) return alert("Checkout is unavailable. Try again later.")
             const options = {
                 key: import.meta.env.VITE_RAZORPAY_KEY_ID,
                 amount: data?.order?.amount,
@@ -21,9 +21,10 @@ function BillingDrawer({ open, onClose }) {
                 handler: async (response) => {
                     try {
                         const data = await verifyPayment(response)
-                        console.log(data)
-                    } catch (error) {
-                        console.log(error)
+                        if (data?.message === "Payment Verified") window.location.reload()
+                        else alert("Payment verification failed.")
+                    } catch {
+                        alert("Payment not confirmed. Keep this payment ID for support and avoid paying twice: " + response.razorpay_payment_id)
                     }
                 },
                 theme: {
@@ -33,8 +34,8 @@ function BillingDrawer({ open, onClose }) {
 
             const razorpay = new window.Razorpay(options)
             razorpay.open()
-        } catch (error) {
-            console.log(error)
+        } catch {
+            alert("Could not open checkout.")
         }
     }
     return (
@@ -64,7 +65,7 @@ function BillingDrawer({ open, onClose }) {
                                 Plans & Credits
                             </div>
                         </div>
-                        <button onClick={onClose} className="w-9 h-9 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center"
+                        <button aria-label="Close plans" onClick={onClose} className="w-9 h-9 rounded-lg bg-white/5 hover:bg-white/10 flex items-center justify-center"
                         >
                             <X size={18} className="text-slate-300" />
                         </button>

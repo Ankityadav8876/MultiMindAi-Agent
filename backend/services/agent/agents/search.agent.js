@@ -1,26 +1,16 @@
 import { checkAgentLimit } from "../config/agentLimit.js"
 import { searchTool } from "../config/tavily.js"
-import { deductCredits } from "../utils/deductCredits.js"
 export const searchAgent = async (state) => {
-    try {
+
         await checkAgentLimit(state.userId, "search")
         const results = await searchTool.invoke({
             query: state.prompt
         })
-        await deductCredits(state.userId, "search")
-        console.log(results)
+
+        if (!results?.results?.length) throw new Error("No search results")
         return {
             ...state,
-            searchResults: results,
-            images: results.images
+            searchResults: results.results.map(({title,url,content})=>({title,url,content:content?.slice(0,1500)})),
+            images: (results.images || []).map(img=>img.url || img).filter(img=>typeof img === "string")
         }
-    } catch (error) {
-        console.log(error)
-        return {
-            ...state,
-            searchResults: [],
-            images: [],
-            aiResponse: error?.data?.message || "failed to search"
-        }
-    }
 }

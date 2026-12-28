@@ -1,7 +1,8 @@
+import { setUserdata } from '../redux/userSlice'
 import { Code2, FileText, Globe, ImageIcon, MessageSquare, Mic, MicOff, Paperclip, Presentation, Send, X, Zap } from 'lucide-react'
-import React, { useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import sendMessage from '../features/sendMessage'
-import { useDispatch, useSelector } from 'react-redux'
+import { useDispatch, useSelector, useStore } from 'react-redux'
 import { addMessage, setArtifacts, setIsLoading, setMessages } from '../redux/messageSlice'
 import { createConversation } from '../features/createConversation'
 import { addConversation, setConvTitle, setSelectedConversation } from '../redux/conversationSlice'
@@ -9,15 +10,23 @@ import { updateConversation } from '../features/updateConversation'
 import { useRef } from 'react'
 
 
-function ChatInput() {
-  const [value, setValue] = useState("")
+function ChatInput({value,setValue}) {
+  const [notice,setNotice] = useState("")
   const [selectedAgent, setSelectedAgent] = useState("Auto")
   const { selectedConversation } = useSelector(state => state.conversation)
-  const { messages, isLoading } = useSelector(state => state.message)
+  const { isLoading } = useSelector(state => state.message)
   const [selectedFile, setSelectedFile] = useState(null)
   const [listening, setListening] = useState(false)
+  const imagePreview = useRef(null)
+  useEffect(() => {
+    if (!selectedFile?.type.startsWith("image/")) return
+    const url = URL.createObjectURL(selectedFile)
+    if (imagePreview.current) imagePreview.current.src = url
+    return () => URL.revokeObjectURL(url)
+  }, [selectedFile])
   const recognitionRef = useRef(null)
   const fileRef = useRef(null)
+  const store = useStore()
   const dispatch = useDispatch()
 
 
@@ -33,23 +42,25 @@ function ChatInput() {
     recognition.onresult = (event) => {
       let transcript = ""
 
-      for (let index = event.resultIndex; index < event.results.length; index++) {
+      for (let index = 0; index < event.results.length; index++) {
 
         transcript += event.results[index][0].transcript
       }
       setValue(transcript)
     }
 
+    recognition.onerror = () => { setListening(false); setNotice("Voice input failed. Check your microphone permissions.") }
     recognition.onend = () => {
       setListening(false)
     }
 
     recognitionRef.current = recognition
-  }, [])
+    return () => { recognition.abort(); recognitionRef.current=null }
+  }, [setValue])
 
   const toggleMic = () => {
     if (!recognitionRef.current) {
-      alert("speech recognition not supported")
+      return alert("speech recognition not supported")
     }
     if (listening) {
       recognitionRef.current.stop()
@@ -61,19 +72,17 @@ function ChatInput() {
 
   }
 
-
-
-
-
-
-
-
   const handleSendMessage = async () => {
+    if (!value.trim() || isLoading) return
+    if (listening) recognitionRef.current?.stop()
+    if (!store.getState().user.userData?.credits) {setNotice("Not enough credits. Open Plans and credits to see your balance."); return}
+    setNotice("")
     dispatch(setIsLoading(true))
     let conversation = selectedConversation
     if (!conversation) {
       dispatch(setMessages([]))
       const conv = await createConversation()
+      if (!conv?._id) { dispatch(setIsLoading(false)); return alert("Could not start a conversation.") }
       dispatch(setSelectedConversation(conv))
 
       dispatch(addConversation(conv))
@@ -82,11 +91,10 @@ function ChatInput() {
 
     if (conversation.title == "New Chat") {
       await updateConversation({ id: conversation?._id, title: value.trim() })
-      dispatch(setConvTitle({ conversationId: conversation?._id, title: value.slice(0, 40) }))
+      dispatch(setConvTitle({ conversationId: conversation?._id, title: value.trim() }))
     }
 
 
-    console.log(selectedFile)
     const formData = new FormData()
     formData.append("prompt", value.trim())
     formData.append("conversationId", conversation?._id)
@@ -95,16 +103,19 @@ function ChatInput() {
       formData.append("file", selectedFile)
     }
 
-
-
+    if (store.getState().conversation.selectedConversation?._id !== conversation._id) {dispatch(setIsLoading(false)); return}
     dispatch(addMessage({ role: "user", content: value.trim() }))
     setValue("")
     const data = await sendMessage(formData)
     dispatch(setIsLoading(false))
+    const state = store.getState()
+    if (state.user.userData && data.credits != null) dispatch(setUserdata({...state.user.userData, credits:data.credits}))
+    if (state.conversation.selectedConversation?._id !== conversation._id) return
+    if (data.error) {setValue(value); dispatch(addMessage({role:"assistant",content:data.error})); return}
     setSelectedFile(null)
+    if (fileRef.current) fileRef.current.value = ""
     dispatch(setArtifacts(data.artifacts || []))
     dispatch(addMessage({ role: "assistant", content: data?.answer, images: data?.images }))
-    console.log(data)
   }
 
   const agents = [
@@ -162,7 +173,7 @@ function ChatInput() {
             const Icon = agent.icon
             return (
               <div
-                onClick={() => setSelectedAgent(agent.label)}
+                key={agent.id} onClick={() => setSelectedAgent(agent.label)}
                 className={`
             flex-shrink-0
             cursor-pointer
@@ -206,7 +217,7 @@ function ChatInput() {
                 selectedFile?.type === "application/pdf" ? <FileText size={16}
 
                   className="text-red-400"
-                /> : selectedFile.type.startsWith("image/") && <img src={URL.createObjectURL(selectedFile)} className="h-10 w-10 rounded-xl object-cover mt-3"
+                /> : selectedFile.type.startsWith("image/") && <img ref={imagePreview} alt="Upload preview" className="h-10 w-10 rounded-xl object-cover mt-3"
                 />
               }
 
@@ -215,7 +226,7 @@ function ChatInput() {
                   {selectedFile?.name}
                 </p>
                 <p className='text-[10px] text-slate-500'>
-                  {Math.ceil(selectedFile.size)}KB
+                  {Math.ceil(selectedFile.size / 1024)}KB
                 </p>
 
               </div>
@@ -227,9 +238,11 @@ function ChatInput() {
         }
 
 
+        {notice && <div role="alert" className="text-sm text-amber-300">{notice}</div>}
         <textarea
-          placeholder='Ask Anything...'
-          onChange={(e) => setValue(e.target.value)}
+          disabled={isLoading} placeholder='Ask Anything...'
+          onKeyDown={e=>{if(e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing){e.preventDefault(); handleSendMessage()}}}
+          onChange={(e) => {setNotice(""); setValue(e.target.value)}}
           value={value}
           className="w-full bg-transparent outline-none resize-none text-[14px] text-slate-200 placeholder:text-slate-600 leading-relaxed [scrollbar-width:none] [&::-webkit-scrollbar]:hidden disabled:opacity-50"
           rows={3}
@@ -237,24 +250,26 @@ function ChatInput() {
         <div className='flex items-center justify-between'>
           <div className='flex items-center gap-1'>
 
-            <input type="file" accept='.pdf,image/*' hidden ref={fileRef} onChange={(e) => {
+            <input type="file" accept='.pdf,image/*' hidden disabled={isLoading} ref={fileRef} onChange={(e) => {
               const file = e.target.files[0]
+              if (file && file.size > 20 * 1024 * 1024) {e.target.value = ""; setNotice("File exceeds 20 MB."); return}
               if (file) {
                 setSelectedFile(file)
+                setSelectedAgent("Auto")
               }
             }} />
 
-            <button className='flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 hover:text-slate-400 hover:bg-white/[0.05] border border-transparent hover:border-white/[0.06] transition-all duration-150 bg-transparent cursor-pointer' onClick={() => fileRef.current.click()}>
+            <button aria-label="Attach file" className='flex items-center justify-center w-8 h-8 rounded-lg text-slate-600 hover:text-slate-400 hover:bg-white/[0.05] border border-transparent hover:border-white/[0.06] transition-all duration-150 bg-transparent cursor-pointer' onClick={() => fileRef.current.click()}>
               <Paperclip size={16} />
             </button>
             <button
-              onClick={toggleMic}
+              disabled={isLoading} aria-label="Voice input" onClick={toggleMic}
               className={`flex items-center justify-center w-8 h-8 rounded-lg  transition-all duration-150 cursor-pointer ${listening ?"bg-red-500 text-white":"text-slate-600 hover:bg-white/[0.05]" }`}>
              {listening?<Mic size={16} />:<MicOff size={16}/>} 
             </button>
           </div>
           <button
-            disabled={!value && isLoading}
+            aria-label="Send message" disabled={!value.trim() || isLoading}
             onClick={handleSendMessage}
             className={`flex items-center justify-center w-8 h-8 rounded-lg border-none cursor-pointer transition-all duration-150 ${value.trim() ? "bg-linear-to-br from-indigo-500 to-violet-700 hover:opacity-90 text-white" : "bg-white/[0.05] text-slate-600 cursor-not-allowed"}`}>
           <Send size={15} />

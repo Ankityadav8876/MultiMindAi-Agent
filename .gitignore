@@ -49,7 +49,7 @@ coverage/
 Thumbs.db
 
 # =========================
-# AWS
+# Private keys
 # =========================
 *.pem
 
@@ -63,9 +63,12 @@ firebase-adminsdk*.json
 # Docker
 # =========================
 .dockerignore
+!backend/.dockerignore
 
 # =========================
 # Misc
 # =========================
 .cache/
 tmp/
+temp/
+.vercel/

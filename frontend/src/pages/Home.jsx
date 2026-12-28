@@ -1,5 +1,4 @@
 import { signInWithPopup } from 'firebase/auth'
-import React from 'react'
 import { auth, googleProvider } from '../../utils/firebase'
 import api from '../../utils/axios'
 import { FcGoogle } from "react-icons/fc";
@@ -16,8 +15,8 @@ function Home() {
         try {
             const { data } = await api.post("/api/auth/login", { token })
             dispatch(setUserdata(data))
-        } catch (error) {
-            console.log(error)
+        } catch {
+            alert("Could not establish a session. Try signing in again.")
         }
     }
 
@@ -25,15 +24,13 @@ function Home() {
     const googleLogin = async () => {
         const data = await signInWithPopup(auth, googleProvider)
         const token = await data.user.getIdToken()
-        console.log(token)
         await handleLogin(token)
-        console.log(data)
     }
     return (
         <div className='h-screen  flex bg-[#0d0f14] text-white overflow-hidden'>
 
 <SideBar/>
-<ChatArea/>
+<ChatArea key={userData?.userId || "guest"}/>
 <Artifact/>
 
 
@@ -46,7 +43,7 @@ function Home() {
                         <p className='text-[13px] text-slate-500'>Please login to continue using the app.</p>
                     </div>
 
-                    <button className='w-full flex items-center justify-center gap-3 py-[11px] rounded-xl text-sm font-medium text-black/90 bg-white hover:bg-gray-200  transition-all duration-150 cursor-pointer' onClick={googleLogin}>
+                    <button className='w-full flex items-center justify-center gap-3 py-[11px] rounded-xl text-sm font-medium text-black/90 bg-white hover:bg-gray-200  transition-all duration-150 cursor-pointer' onClick={()=>googleLogin().catch(()=>alert("Sign-in failed. Allow popups and retry."))}>
                         <FcGoogle size={15} />
                         Continue With Google
                     </button>

@@ -1,35 +1,45 @@
-import fs, { stat } from "fs"
+import fs from "node:fs/promises"
+import { channel } from "node:diagnostics_channel"
 import {PDFParse} from "pdf-parse"
 import { RecursiveCharacterTextSplitter } from "@langchain/textsplitters"
 import { vectorStore } from "../config/vectorDb.js"
 import { getModel } from "../config/llmModels.js"
 import { HumanMessage, SystemMessage } from "@langchain/core/messages"
-import { deductCredits } from "../utils/deductCredits.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 export const pdfRag=async (state)=>{
-   try {
+
     await checkAgentLimit(state.userId,"pdf")
-      const buffer=fs.readFileSync(state.file.path)
+      const buffer=await fs.readFile(state.file.path)
       const pdf=new PDFParse({
         data:buffer
       })
 
-      const result=await pdf.getText()
+      const result=await pdf.getText().finally(()=>pdf.destroy())
       const text=result.text
 
-      const spilliter=new RecursiveCharacterTextSplitter({
-        chunkSize:1000,
-        chunkOverlap:200
-      })
-
-      const docs=await spilliter.createDocuments([text])
-      const collectionName=`pdf-${Date.now()}`;
-      const store=await vectorStore(docs,collectionName)
-
-      const relevantDocs=await store.similaritySearch(state.prompt,5)
-      
-      const context=relevantDocs.map(d=>d.pageContent).join("\n\n")
-      
+      if (!text.trim()) throw new Error("PDF has no readable text")
+      let context = text
+      if (text.length > 12000) {
+        const splitter = new RecursiveCharacterTextSplitter({chunkSize:1000, chunkOverlap:200})
+        const docs = await splitter.createDocuments([text])
+        const collection = "pdf-" + crypto.randomUUID()
+        let store
+        try {
+          store = await vectorStore(docs, collection)
+          const matches = await store.similaritySearch(state.prompt,5)
+          if (!matches.length) throw new Error("Empty Qdrant result")
+          context = matches.map(d=>d.pageContent).join("\n\n")
+          channel("cortex.pdf.retrieval").publish({source:"qdrant", chunks:docs.length, matches:matches.length})
+        } catch (error) {
+          console.warn("PDF keyword fallback", error.cause?.code || error.status || error.name)
+          channel("cortex.pdf.retrieval").publish({source:"keyword", chunks:docs.length, matches:0})
+          const terms = new Set(state.prompt.toLowerCase().match(/\p{L}{3,}|\d+/gu) || [])
+          const rank = d => d.pageContent.toLowerCase().split(/\W+/).filter(t => terms.has(t)).length
+          context = docs.map(d=>({d,score:rank(d)})).sort((a,b)=>b.score-a.score).slice(0,6).map(x=>x.d.pageContent).join("\n\n")
+        } finally {
+          if (store) await store.client.deleteCollection(collection).catch(()=>{})
+        }
+      }
       const llm=await getModel("pdf-rag")
 
        const messages=[
@@ -54,26 +64,10 @@ new HumanMessage(`
     `)
        ]
 
-
       const response=await llm.invoke(messages)
-      await deductCredits(state.userId,"pdf")
-      console.log(response)
+
       return {
         ...state,
         aiResponse:response.content
       }
-
-
-
-   } catch (error) {
-    console.log(error)
-         return {
-            ...state,
-            aiResponse:error?.data?.message || "failed to analyze pdf"
-        }
-   }finally{
-         fs.unlinkSync(state.file.path)
-   }
-
-
 }

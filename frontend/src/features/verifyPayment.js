@@ -1,12 +1,12 @@
 import api from "../../utils/axios"
 
-export const verifyPayment=async (payload) => {
+export async function verifyPayment(payload) {
+  for (let attempt = 0; attempt < 4; attempt++) {
     try {
-        const {data}=await api.post("/api/billing/verify",payload)
-        console.log(data)
-        return data
+      return (await api.post("/api/billing/verify", payload)).data
     } catch (error) {
-        console.log(error)
-        return []
+      if (attempt === 3 || ![409,502].includes(error.response?.status)) throw error
+      await new Promise(resolve => setTimeout(resolve, 1500 * (attempt + 1)))
     }
+  }
 }

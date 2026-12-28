@@ -9,7 +9,7 @@ export const createOrder = async (req, res) => {
         const userId = req.headers["x-user-id"]
         const selectedPlan = PLANS[plan]
 
-        if (!selectedPlan) {
+        if (typeof plan !== "string" || !Object.hasOwn(PLANS, plan) || !selectedPlan.amount) {
             return res.status(404).json({ message: "plan not found" })
         }
 
@@ -39,35 +39,26 @@ export const createOrder = async (req, res) => {
 }
 
 
-export const verifyPayment = async (req,res) => {
+export async function verifyPayment(req, res) {
+    const { razorpay_order_id: orderId, razorpay_payment_id: paymentId, razorpay_signature: signature } = req.body || {}
+    if (![orderId, paymentId, signature].every(v => typeof v === "string" && v.length)) return res.sendStatus(400)
+    const payment = await Payment.findOne({orderId, userId:req.headers["x-user-id"]})
+    if (!payment) return res.sendStatus(404)
+    const expected = crypto.createHmac("sha256", process.env.RAZORPAY_KEY_SECRET)
+        .update(payment.orderId + "|" + paymentId).digest("hex")
+    if (expected !== signature) return res.status(400).json({message:"Payment verification failed"})
+    if (payment.status === "paid") return payment.paymentId === paymentId ? res.json({message:"Payment Verified"}) : res.sendStatus(409)
     try {
-        const {razorpay_order_id, razorpay_payment_id,razorpay_signature} = req.body
-
-        const generateSignature=crypto
-                               .createHmac("sha256",process.env.RAZORPAY_KEY_SECRET)
-                               .update(`${razorpay_order_id}|${razorpay_payment_id}`)
-                               .digest("hex")
-
- if(generateSignature !== razorpay_signature){
-    return res.status(400).json({message:"Payment Verification Failed"})
- }
-
- const payment=await Payment.findOne({orderId:razorpay_order_id})
-
- if(!payment){
-    return res.status(404).json({message:"Payment Not Found"})
- }
-
- payment.status="paid"
- payment.paymentId=razorpay_payment_id
- await payment.save()
-
- const {data}=await axios.post(`${process.env.AUTH_SERVICE}/update-plan`,{userId:payment.userId,plan:payment.plan,credits:payment.credits})
- console.log(data)
-
- return res.status(200).json({message:"Payment Verified"})
-
-    } catch (error) {
- return res.status(500).json({message:`verify payment error ${error}`})
+        const receipt = await razorpay.payments.fetch(paymentId)
+        if (receipt.order_id !== orderId || receipt.status !== "captured" || receipt.currency !== payment.currency || Number(receipt.amount) !== payment.amount * 100) {
+            return res.status(409).json({message:"Payment capture not confirmed"})
+        }
+        await axios.post(process.env.AUTH_SERVICE + "/update-plan", {
+            orderId, userId:payment.userId, plan:payment.plan, credits:payment.credits
+        })
+        await Payment.updateOne({_id:payment._id}, {$set:{status:"paid",paymentId}})
+        return res.json({message:"Payment Verified"})
+    } catch {
+        return res.status(502).json({message:"Could not verify payment. Retry verification for this order."})
     }
 }

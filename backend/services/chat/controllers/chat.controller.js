@@ -4,7 +4,7 @@ import Message from "../models/message.model.js"
 export const createConversation=async (req,res) => {
   try {
     const userId=req.headers["x-user-id"]
-    console.log("userId",userId)
+
     const conversation=await Conversation.create({
         userId:userId
     })
@@ -18,7 +18,7 @@ export const createConversation=async (req,res) => {
 export const getConversations=async (req,res) => {
   try {
     const userId=req.headers["x-user-id"]
-    console.log("userId",userId)
+
     const conversations=await Conversation.find({
         userId:userId
     }).sort({updatedAt:-1})
@@ -32,9 +32,11 @@ export const getConversations=async (req,res) => {
 export const updateConversation=async (req,res) => {
   try {
     const {id,title}=req.body
-    const conversation=await Conversation.findByIdAndUpdate(id,{
+    if (typeof id !== "string" || !/^[a-f0-9]{24}$/.test(id)) return res.sendStatus(400)
+    const conversation=await Conversation.findOneAndUpdate({_id:id,userId:req.headers["x-user-id"]},{
         title
-    })
+    }, {returnDocument:"after"})
+    if (!conversation) return res.sendStatus(404)
 
     return res.status(200).json(conversation)
   } catch (error) {
@@ -62,8 +64,8 @@ export const getMessages=async (req,res) => {
     try {
         
         const messages=await Message.find({
-            conversationId:req.params.conversationId   
-        })
+            conversationId:req.params.conversationId
+        }).sort({createdAt:1,_id:1})
         return res.status(200).json(messages)
     } catch (error) {
         return res.status(500).json({message:`get messages error ${error}`})

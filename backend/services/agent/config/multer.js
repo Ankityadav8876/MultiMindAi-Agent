@@ -13,7 +13,7 @@ const storage = multer.diskStorage({
     }
     ,
     filename(req, file, cb) {
-        cb(null, `${Date.now}-${file.originalname}`)
+        cb(null, `${crypto.randomUUID()}${path.extname(file.originalname)}`)
     },
 })
 
@@ -25,7 +25,7 @@ const fileFilter = (req, file, cb) => {
         cb(null,true)
 
       }else{
-        cb(new Error("Only PDF and Images are allowed."))
+        cb(Object.assign(new Error("Unsupported upload"), {status:415, data:{message:"Only PDFs and images are allowed."}}))
       }
 }
 

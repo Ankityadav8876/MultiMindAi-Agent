@@ -7,9 +7,8 @@
   "type": "module",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
-  "dependencies": {
-    "ioredis": "^5.11.1"
+    "start": "node start.js",
+    "build": "npm ci && npm ci --prefix gateway && npm ci --prefix services/auth && npm ci --prefix services/chat && npm ci --prefix services/billing && npm ci --prefix services/agent",
+    "test": "node --test"
   }
 }

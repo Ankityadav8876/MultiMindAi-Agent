@@ -1,4 +1,4 @@
-import redis from "../../../shared/redis/redis.js"
+import cache from "../../auth/config/cache.js"
 
 const Limits = {
     chat: 20,
@@ -12,12 +12,7 @@ const Limits = {
 export const checkAgentLimit = async (userId, agent) => {
     const max = Limits[agent] || Limits["chat"]
     const key = `rate:${userId}:${agent}`
-    const count = await redis.incr(key)
-    if (count == 1) {
-        await redis.expire(key, 60)
-    }
-
-    const ttl = await redis.ttl(key)
+    const {count, ttl} = await cache.incrementWindow(key)
 
     if (count > max) {
         const minutes = Math.floor(ttl / 60)
@@ -36,15 +31,6 @@ export const checkAgentLimit = async (userId, agent) => {
         }
 
         throw error
-  
-}
-
-return {
-    remaining: max - count,
-    limit: max
- 
-}
-  
-
-   
+    }
+    return {remaining: max - count, limit: max}
 }

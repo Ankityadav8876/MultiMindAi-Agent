@@ -1,12 +1,10 @@
+import { setTimeout as delay } from "node:timers/promises"
+import { saveDownload } from "../utils/downloads.js"
 import { getModel } from "../config/llmModels.js"
 import axios from "axios"
-import { uploadToS3 } from "../utils/uploadToS3.js"
-import { getFromS3 } from "../utils/getFromS3.js"
-import { deductCredits } from "../utils/deductCredits.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 export const visionAgent=async (state) => {
 
-    try {
         await checkAgentLimit(state.userId,"vision")
          const llm=await getModel("vision")
     const res=await llm.invoke(`
@@ -39,13 +37,14 @@ const prompt=res.content.trim()
 
 const imageUrl=`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}`
 
-const imageRes=await axios.get(imageUrl,{responseType:"arraybuffer",timeout:120000})
-await deductCredits(state.userId,"vision")
+const imageRes = await fetchImage(imageUrl)
 const buffer=Buffer.from(imageRes.data)
-const filename=`image-${Date.now()}.png`
+const mime = imageRes.headers["content-type"]?.split(";")[0]
+const ext = {"image/jpeg":"jpg","image/png":"png","image/webp":"webp"}[mime]
+if (!ext) throw new Error("Expected image data")
+const filename = "image-" + Date.now() + "." + ext
 
-await uploadToS3(filename,buffer,"image/png")
-const downloadUrl=await getFromS3(filename,24*60)
+const downloadUrl=await saveDownload(filename,buffer,mime,10*60)
 
 return {
     ...state,
@@ -56,17 +55,17 @@ return {
 
 ⏳ Link expires in 10 minutes.`
 }
-    } catch (error) {
-       console.log(error)
-         return {
-            ...state,
-            aiResponse:error?.response?.data?.message || error?.data?.message || error?.message || "Failed to generate image. Please try again."
-        }
-    }
-   
-
-
 }
 
-
-
+async function fetchImage(url) {
+  const deadline = AbortSignal.timeout(110000)
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await axios.get(url, { responseType:"arraybuffer", signal:deadline, maxContentLength:15 * 1024 ** 2 })
+    } catch (error) {
+      const retryable = [502,503,504].includes(error.response?.status) || error.code === "ECONNRESET"
+      if (!retryable || attempt >= 2 || deadline.aborted) throw error
+      await delay(2000 * (attempt+1), undefined, {signal:deadline})
+    }
+  }
+}

@@ -1,21 +1,21 @@
-import redis from "../../../shared/redis/redis.js"
+import cache from "../../auth/config/cache.js"
 import { getMessages } from "../utils/getMessages.js"
 export const getMemory=async (conversationId)=>{
     const key=`messages-${conversationId}`
-    const cached=await redis.get(key)
+    const cached=await cache.get(key)
     if(cached){
         return JSON.parse(cached)
     }
     
     const messages=await getMessages(conversationId)
-    await redis.set(key,JSON.stringify(messages),"EX",24*60*60)
+    await cache.set(key,JSON.stringify(messages.slice(-20)), 24*60*60)
     
-    return messages
+    return messages.slice(-20)
 }
 
 export const addMessage=async (conversationId,role,content)=>{
      const key=`messages-${conversationId}`
-     const rawMessages=await redis.get(key)
+     const rawMessages=await cache.get(key)
      const messages=rawMessages?JSON.parse(rawMessages):[]
      messages.push({
         role,content
@@ -25,6 +25,6 @@ export const addMessage=async (conversationId,role,content)=>{
         messages.shift()
      }
 
-     await redis.set(key,JSON.stringify(messages))
+     await cache.set(key,JSON.stringify(messages), 86400)
 }
 

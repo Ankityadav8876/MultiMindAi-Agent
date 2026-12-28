@@ -1,12 +1,10 @@
-import React from 'react'
-import { Coins, LogOut, Menu, MessageSquare, PanelLeftIcon, PanelRight, PenBoxIcon, PenSquare, Plus, User, X } from "lucide-react"
+import { Coins, LogOut, Menu, MessageSquare, PanelLeftIcon, PanelRight, PenSquare, Plus, User, X } from "lucide-react"
 import { useState } from 'react'
 import { useEffect } from 'react'
 import { getConversations } from '../features/getConversations'
 import { useDispatch, useSelector } from 'react-redux'
-import { addConversation, setConversations, setSelectedConversation } from '../redux/conversationSlice'
+import { setConversations, setSelectedConversation } from '../redux/conversationSlice'
 
-import { createConversation } from '../features/createConversation'
 import logOut from '../features/logOut'
 import { setUserdata } from '../redux/userSlice'
 import BillingDrawer from './BillingDrawer'
@@ -18,18 +16,19 @@ function SideBar() {
     const { userData } = useSelector(state => state.user)
     const [showBilling,setShowBilling]=useState(false)
     const [mobileOpen,setMobileOpen]=useState(false)
+    const userId=userData?._id || userData?.userId
     useEffect(() => {
+        if (!userId) return
+        let active = true
         const getConv = async () => {
             const data = await getConversations()
-            dispatch(setConversations(data))
+            if (active) dispatch(setConversations(data))
         }
         getConv()
-    }, [userData?._id])
+        return ()=>{active = false}
+    }, [dispatch,userId])
 
-    const handleCreateConversation = async () => {
-        const data = await createConversation()
-        dispatch(addConversation(data))
-    }
+
 
 
 
@@ -44,17 +43,17 @@ function SideBar() {
 
                 <button
                     className='flex items-center justify-center w-9 h-9 rounded-xl text-slate-500 hover:text-slate-200 hover:bg-white/[0.05] transition-colors duration-150 bg-transparent border-none cursor-pointer '
-                    onClick={()=>dispatch(setSelectedConversation(null))}
+                    onClick={()=>{dispatch(setSelectedConversation(null)); setMobileOpen(false)}}
                 >
                     <Plus size={17} />
                 </button>
 
                 <div className='flex-1 overflow-y-auto px-2.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden pt-5'>
-                    {conversations.map((conv, i) => {
+                    {conversations.map((conv) => {
                         const isActive = selectedConversation?._id == conv?._id
                         return (
-                            <div
-                                onClick={() => dispatch(setSelectedConversation(conv))}
+                            <div role="button" tabIndex={0} onKeyDown={e=>{if (e.key === "Enter") e.currentTarget.click()}}
+                                key={conv._id} onClick={() => {dispatch(setSelectedConversation(conv)); setMobileOpen(false)}}
                                 className={`flex items-center gap-2.5 cursor-pointer mb-0.5 px-3 py-2.5 rounded-[10px] border transition-colors duration-150
                 ${isActive ? "bg-indigo-500/10 border-indigo-500/[0.18]"
                                         : "bg-transparent border-transparent"}`}>
@@ -133,14 +132,14 @@ function SideBar() {
                     </span>
                     <span className='text-[10px] font-medium text-indigo-400 bg-indigo-500/10 border border-indigo-500/20 px-2 py-0.5 rounded-full tracking-wide'>{userData?.plan || "free"}</span>
                     <button className='flex items-center justify-center w-7 h-7 rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/[0.05] transition-colors duration-150 bg-transparent border-none cursor-pointer'
-                        onClick={()=>dispatch(setSelectedConversation(null))}>
+                        onClick={()=>{dispatch(setSelectedConversation(null)); setMobileOpen(false)}}>
                         <PenSquare size={14} />
                     </button>
                 </div>
 
                 <div className='px-4 pt-4 pb-1'>
                     <button className='w-full flex items-center justify-center gap-2 text-sm font-medium text-white bg-linear-to-br from-indigo-500 to-violet-700 rounded-xl py-[10px] border-none cursor-pointer hover:opacity-90 transition-opacity duration-150'
-                        onClick={()=>dispatch(setSelectedConversation(null))}
+                        onClick={()=>{dispatch(setSelectedConversation(null)); setMobileOpen(false)}}
                     >
                         <Plus size={15} />
                         New Chat
@@ -161,11 +160,11 @@ function SideBar() {
 
 
                 <div className='flex-1 overflow-y-auto px-2.5 pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden'>
-                    {conversations?.map((conv, i) => {
+                    {conversations?.map((conv) => {
                         const isActive = selectedConversation?._id == conv?._id
                         return (
-                            <div
-                                onClick={() => dispatch(setSelectedConversation(conv))}
+                            <div role="button" tabIndex={0} onKeyDown={e=>{if (e.key === "Enter") e.currentTarget.click()}}
+                                key={conv._id} onClick={() => {dispatch(setSelectedConversation(conv)); setMobileOpen(false)}}
                                 className={`flex items-center gap-2.5 cursor-pointer mb-0.5 px-3 py-2.5 rounded-[10px] border transition-colors duration-150
                 ${isActive ? "bg-indigo-500/10 border-indigo-500/[0.18]"
                                         : "bg-transparent border-transparent"}`}>
@@ -210,13 +209,16 @@ function SideBar() {
                             </div>
                             <div className='flex gap-1'>
                                 <button 
-                                onClick={()=>setShowBilling(true)}
+                                aria-label="Plans and credits" onClick={()=>setShowBilling(true)}
                                 className='flex items-center justify-center w-7 h-7 rounded-[7px] border-none bg-transparent text-yellow-600 cursor-pointer hover:bg-white/[0.08] hover:text-slate-400 transition-all duration-150'>
                                     <Coins size={16} />
                                 </button>
                                 <button className='flex items-center justify-center w-7 h-7 rounded-[7px] border-none bg-transparent text-slate-600 cursor-pointer hover:bg-white/[0.08] hover:text-slate-400 transition-all duration-150'
-                                    onClick={() => {
-                                        logOut();
+                                    aria-label="Log out" onClick={async () => {
+                                        try { await logOut() } catch { alert("Logout failed. Please retry."); return }
+                                        setShowBilling(false)
+                                        dispatch(setSelectedConversation(null))
+                                        dispatch(setConversations([]))
                                         dispatch(setUserdata(null))
                                     }}
                                 >

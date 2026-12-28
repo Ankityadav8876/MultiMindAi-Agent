@@ -1,9 +1,8 @@
 import { checkAgentLimit } from "../config/agentLimit.js"
 import { getModel } from "../config/llmModels.js"
-import { deductCredits } from "../utils/deductCredits.js"
 
 export const codingAgent=async (state) => {
-try {
+
    await checkAgentLimit(state.userId,"coding")
    const intentLlm=await getModel("intent")
    const llm=await getModel("coding")
@@ -23,7 +22,7 @@ DOCUMENTATION
 User Request:
 ${state.prompt}
     `)
-    const intent=intentRes.content
+    const intent=intentRes.content.trim()
     if(intent=="CODE_GENERATION"){
         const prompt=`
         You are CortexAI Coding Agent.
@@ -88,12 +87,12 @@ Rules:
 
 User Request:
 ${state.prompt}
-        ` 
+        `
         const res=await llm.invoke(prompt)
-        console.log(res)
-        const data=JSON.parse(res.content)
-        await deductCredits(state.userId,"coding")
-        
+
+        const data=JSON.parse(res.content.match(/\{[\s\S]*\}/)?.[0] || "")
+        if (!data.files?.length) throw new Error("Missing project files")
+
         return {
             ...state,
             aiResponse:"Code Generated Successfully.",
@@ -136,21 +135,11 @@ User Request:
 ${state.prompt}
         `)
 
-   const data=res.content   
-   await deductCredits(state.userId,"coding")
-   
+   const data=res.content
+
    return {
     ...state,
     aiResponse:data,
     artifacts:[]
-   }  
-} catch (error) {
-   console.log(error)
-         return {
-            ...state,
-            aiResponse:error?.data?.message || "failed to generate code",
-            artifacts:[]
-        }
-}
-  
+   }
 }

@@ -1,14 +1,9 @@
 import { AIMessage, HumanMessage, SystemMessage } from "@langchain/core/messages"
 import { getModel } from "../config/llmModels.js"
 import { getMemory } from "../config/memory.js"
-import { deductCredits } from "../utils/deductCredits.js"
 import { checkAgentLimit } from "../config/agentLimit.js"
 
 export const chatAgent = async (state) => {
-
-   
-
-    try {
 
         await checkAgentLimit(state.userId,"chat")
 
@@ -24,11 +19,9 @@ ${JSON.stringify(state.searchResults)}
 Answer the user using only the above search results.
 `:""
 
-
     const systemPrompt = `
     You are CortexAI, an intelligent AI assistant.
 
- 
     ${searchContext}
 
     If searchContext exists:
@@ -36,12 +29,10 @@ Answer the user using only the above search results.
 - Use search results to answer.
 - Do not mention internal tools.
 
-
     Rules:
 
 - For simple questions, greetings, and short queries, respond naturally in plain text.
 - For technical, educational, coding, or detailed topics, use clean Markdown.
-
 
  Formatting:
 
@@ -69,26 +60,11 @@ Answer the user using only the above search results.
 
     messages.push(new HumanMessage(state.prompt))
 
-
-
-
-
     const response = await llm.invoke(messages)
-      await deductCredits(state.userId,"chat")
-   
+
     return {
         ...state,
         aiResponse: response.content,
-        
+
     }
-    } catch (error) {
-        console.log(error)
-         return {
-            ...state,
-            aiResponse:error?.data?.message || "failed to generate chat"
-        }
-        
-    
-    }
-   
 }
