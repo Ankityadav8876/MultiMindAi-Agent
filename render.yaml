@@ -2,12 +2,16 @@ services:
   - type: web
     name: cortex-multimind-8876
     runtime: node
+    branch: main
+    autoDeployTrigger: "off"
     plan: free
     rootDir: backend
     buildCommand: npm run build
     startCommand: npm start
     healthCheckPath: /health
     envVars:
+      - key: NODE_ENV
+        value: production
       - key: NODE_VERSION
         value: "22.22.0"
       - key: AUTH_MONGODB_URI

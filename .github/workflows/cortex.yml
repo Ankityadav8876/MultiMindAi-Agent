@@ -1,0 +1,126 @@
+name: CortexAI CI and deployment
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      mongo:
+        image: mongo:7
+        ports:
+          - 27981:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1})'"
+          --health-interval 5s --health-timeout 5s --health-retries 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build backend from the Dockerfile
+        run: docker build -t cortex-ci ./backend
+      - name: Test API boundaries under 512 MB
+        run: docker run --rm --memory 512m cortex-ci npm test
+      - name: Test sessions, caching, rate limits, chat and mock payments
+        run: |
+          docker run --rm --network host \
+            -v "$GITHUB_WORKSPACE/backend/checks:/app/checks:ro" \
+            cortex-ci node checks/integration.mjs
+
+  frontend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24.x'
+      - run: npm ci --prefix frontend
+      - run: npm run lint --prefix frontend
+      - run: npm run build --prefix frontend
+      - name: Verify API rewrite with a test origin
+        run: node prepare-vercel.mjs https://ci-example.onrender.com
+
+  production:
+    needs: [backend, frontend]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    concurrency:
+      group: cortex-production
+      cancel-in-progress: false
+    steps:
+      - name: Check deployment settings
+        id: settings
+        env:
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          RENDER_SERVICE_URL: ${{ secrets.RENDER_SERVICE_URL }}
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_RAZORPAY_KEY_ID: ${{ secrets.VITE_RAZORPAY_KEY_ID }}
+        run: |
+          missing=()
+          for key in RENDER_DEPLOY_HOOK_URL RENDER_SERVICE_URL VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID VITE_FIREBASE_API_KEY VITE_RAZORPAY_KEY_ID; do
+            [[ -n "${!key}" ]] || missing+=("$key")
+          done
+          if (( ${#missing[@]} )); then
+            echo "::warning::Deployment skipped. Missing secrets: ${missing[*]}"
+            echo "### Deployment skipped — missing secrets: ${missing[*]}" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        if: steps.settings.outputs.ready == 'true'
+        with:
+          node-version: '24.x'
+      - name: Prepare static production site
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_RAZORPAY_KEY_ID: ${{ secrets.VITE_RAZORPAY_KEY_ID }}
+          RENDER_SERVICE_URL: ${{ secrets.RENDER_SERVICE_URL }}
+        run: |
+          npm ci --prefix frontend
+          npm run build --prefix frontend
+          site=$(node prepare-vercel.mjs "$RENDER_SERVICE_URL")
+          test -f "$site/index.html"
+          echo "SITE=$site" >> "$GITHUB_ENV"
+          npm install --prefix "$RUNNER_TEMP/cli" vercel@69.10.0 --no-fund --no-audit
+      - name: Deploy exact tested commit to Render and wait for readiness
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RENDER_DEPLOY_HOOK_URL: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          RENDER_SERVICE_URL: ${{ secrets.RENDER_SERVICE_URL }}
+        run: |
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" != "$GITHUB_SHA" ]]; then
+            echo "::error::A newer main commit exists. Refusing to deploy an outdated revision."
+            exit 1
+          fi
+          node .github/scripts/render.mjs
+      - name: Publish static site to Vercel
+        if: steps.settings.outputs.ready == 'true'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+        run: |
+          cd "$SITE"
+          "$RUNNER_TEMP/cli/node_modules/.bin/vercel" deploy --yes --prod --token "$VERCEL_TOKEN"
+          echo "Render and Vercel deployed $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"

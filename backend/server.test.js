@@ -20,7 +20,11 @@ test("public API readiness and access boundaries", async t => {
   const request = (path, method = "GET") => fetch("http://127.0.0.1:" + server.address().port + path, { method })
   assert.equal((await request("/health")).status, 503)
   ready = true
-  assert.equal((await request("/health")).status, 200)
+  process.env.RENDER_GIT_COMMIT = "a".repeat(40)
+  const health = await request("/health")
+  assert.equal(health.status, 200)
+  assert.equal(health.headers.get("x-cortex-commit"), process.env.RENDER_GIT_COMMIT)
+  assert.equal(await health.text(), "OK")
   for (const path of ["auth/update-plan", "auth/deduct-credits", "chat/save-message"])
     assert.equal((await request("/api/" + path, "POST")).status, 404)
   assert.equal((await request("/api/me")).status, 400)

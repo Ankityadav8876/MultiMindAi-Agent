@@ -15,7 +15,12 @@ import { getDownload } from "../services/agent/utils/downloads.js"
 
 export function publicApp(ready) {
   const app = express()
-  app.get("/health", (req, res) => res.sendStatus(ready() ? 200 : 503))
+  app.get("/health", (req, res) => {
+    res.set("Cache-Control", "no-store")
+    const revision = process.env.RENDER_GIT_COMMIT
+    if (/^[a-f0-9]{40}$/.test(revision)) res.set("X-Cortex-Commit", revision)
+    res.sendStatus(ready() ? 200 : 503)
+  })
   app.use(cookieParser(), express.json())
   app.use("/api", (req, res, next) => {
     res.set("Cache-Control", "private, no-store")

@@ -1,4 +1,26 @@
-# Deploy CortexAI from a Windows folder
+# Deploy CortexAI
+
+## GitHub Actions
+
+The [workflow](.github/workflows/cortex.yml) tests pushes and pull requests to main without production credentials. Only a successful main push or a manual run on main can publish production. The CI suite uses disposable MongoDB, synthetic sessions and mock payments. Live provider checks remain opt-in locally.
+
+1. In Render use a Git-backed service linked to this repository on main. For Node use root `backend`, build `npm run build`, start `npm start` and Node 22.22 or newer. The supplied render.yaml can create this service. Keep the 14 application variables and Atlas access described below. Set Auto-Deploy to Off. An Existing Image service cannot deploy a Git commit by ref.
+2. Use a Vercel project for the static upload with root `./`, preset Other and no custom build or install command. Disable separate Git deployments to avoid bypassing CI. Keep the project's production hostname authorized in Firebase.
+3. In GitHub open Settings → Secrets and variables → Actions. Add these repository secrets. Keep the backend credentials in Render only.
+
+| Name | Source |
+|---|---|
+| RENDER_DEPLOY_HOOK_URL | Full private deploy hook from the Render service settings |
+| RENDER_SERVICE_URL | Actual HTTPS onrender.com origin without /health |
+| VERCEL_TOKEN | Vercel access token scoped to the project owner or team |
+| VERCEL_ORG_ID | Vercel team ID or the linked project's orgId |
+| VERCEL_PROJECT_ID | Vercel project settings, Project ID |
+| VITE_FIREBASE_API_KEY | Public frontend Firebase key |
+| VITE_RAZORPAY_KEY_ID | Public key ID matching Render |
+
+4. In Actions → CortexAI CI and deployment select Run workflow on main after saving the secrets. A missing setting produces a deployment-skipped warning. Check the summary for an actual deployment. The workflow waits up to 20 minutes for /health to return the tested commit in X-Cortex-Commit before publishing the static site. Follow the production checks below.
+
+## Alternative manual deployment from a Windows folder
 
 This workflow uses a private Docker Hub image for Render and a static build for Vercel. Neither deployment needs a GitHub connection. Skip the Render Blueprint, Git imports and root vercel.json.
 
